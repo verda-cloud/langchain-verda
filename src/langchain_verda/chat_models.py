@@ -56,7 +56,13 @@ class ChatVerda(ChatOpenAI):
 
     def _create_chat_result(self, response, generation_info=None) -> ChatResult:
         result = super()._create_chat_result(response, generation_info)
-        data = response if isinstance(response, dict) else response.model_dump()
+        # Verda's response fields don't always match OpenAI's types (e.g. `metadata`
+        # is a list), so dump without serializer warnings, as langchain-openai does.
+        data = (
+            response
+            if isinstance(response, dict)
+            else response.model_dump(exclude={"choices": {"__all__": {"message": {"parsed"}}}}, warnings=False)
+        )
         for generation, choice in zip(result.generations, data.get("choices", [])):
             generation.message.response_metadata["model_provider"] = "verda"
             reasoning = choice["message"].get("reasoning_content")

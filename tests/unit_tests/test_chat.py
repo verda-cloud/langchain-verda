@@ -1,4 +1,5 @@
 import json
+import warnings
 
 import httpx
 import pytest
@@ -60,6 +61,25 @@ def test_openai_organization_not_forwarded(monkeypatch):
         chat = ChatVerda(model="glm-5-4", api_key="test", http_client=client)
         assert chat.openai_organization is None
         assert chat.invoke("Hi").content == "ok"
+
+
+def test_verda_metadata_list_no_warning():
+    """Verda returns a list for top-level `metadata`, where OpenAI's schema expects a dict."""
+    def respond(request):
+        return httpx.Response(200, json={"id": "r", "object": "chat.completion",
+            "created": 1, "model": "glm-5-4",
+            "metadata": [{"version": "default", "start": 0, "end": 24}],
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok",
+                                                 "reasoning_content": "Think."},
+                         "finish_reason": "stop"}]})
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        chat = ChatVerda(model="glm-5-4", api_key="test", http_client=client)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            answer = chat.invoke("Hi")
+    assert answer.content == "ok"
+    assert answer.additional_kwargs["reasoning_content"] == "Think."
 
 
 def test_explicit_organization_rejected():

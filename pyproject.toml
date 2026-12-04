@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "langchain-verda"
-version = "0.1.0"
+version = "0.1.1"
 description = "LangChain chat models for Verda Inference"
 readme = "README.md"
 license = "MIT"
@@ -13,7 +13,7 @@ authors = [{ name = "Verda" }]
 requires-python = ">=3.11"
 keywords = ["langchain", "verda", "llm", "inference", "chat-model"]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
