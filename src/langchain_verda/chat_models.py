@@ -1,0 +1,91 @@
+"""Chat Completions adapter for Verda Inference."""
+
+import os
+from typing import Any, Literal, Self
+
+from langchain_core.messages import AIMessage
+from langchain_core.outputs import ChatResult
+from langchain_openai import ChatOpenAI
+from pydantic import Field, SecretStr, model_validator
+
+
+def _inference_key() -> SecretStr:
+    key = os.environ.get("VERDA_INFERENCE_API_KEY")
+    if not key:
+        raise ValueError("Set VERDA_INFERENCE_API_KEY or pass api_key to ChatVerda.")
+    return SecretStr(key)
+
+
+class ChatVerda(ChatOpenAI):
+    """Use a Verda model by its catalog ID."""
+
+    model_name: str = Field(alias="model", min_length=1)
+    openai_api_key: SecretStr = Field(alias="api_key", default_factory=_inference_key)
+    openai_api_base: str = Field(default="https://inference.verda.com/v1", alias="base_url")
+    use_responses_api: Literal[False] = False
+    n: Literal[1] = 1
+    stream_usage: bool = True
+    openai_organization: None = Field(default=None, alias="organization")
+
+    @model_validator(mode="after")
+    def _drop_openai_organization(self) -> Self:
+        """Never forward OPENAI_ORG_ID from the environment to Verda."""
+        self.openai_organization = None
+        for client in (self.root_client, self.root_async_client):
+            if client is not None:
+                client.organization = None
+        return self
+
+    @classmethod
+    def is_lc_serializable(cls) -> bool:
+        """Verda has no registered LangChain constructor for model reloads."""
+        return False
+
+    @property
+    def lc_secrets(self) -> dict[str, str]:
+        return {"openai_api_key": "VERDA_INFERENCE_API_KEY"}
+
+    @property
+    def _llm_type(self) -> str:
+        return "verda-chat"
+
+    def _get_ls_params(self, stop=None, **kwargs):
+        params = super()._get_ls_params(stop=stop, **kwargs)
+        params["ls_provider"] = "verda"
+        return params
+
+    def _create_chat_result(self, response, generation_info=None) -> ChatResult:
+        result = super()._create_chat_result(response, generation_info)
+        data = response if isinstance(response, dict) else response.model_dump()
+        for generation, choice in zip(result.generations, data.get("choices", [])):
+            generation.message.response_metadata["model_provider"] = "verda"
+            reasoning = choice["message"].get("reasoning_content")
+            if reasoning is not None:
+                generation.message.additional_kwargs["reasoning_content"] = reasoning
+        return result
+
+    def _convert_chunk_to_generation_chunk(self, chunk, *args, **kwargs):
+        generation = super()._convert_chunk_to_generation_chunk(chunk, *args, **kwargs)
+        choices = chunk.get("choices") or []
+        if generation:
+            generation.message.response_metadata["model_provider"] = "verda"
+        if generation and choices:
+            reasoning = (choices[0].get("delta") or {}).get("reasoning_content")
+            if reasoning is not None:
+                generation.message.additional_kwargs["reasoning_content"] = reasoning
+        return generation
+
+    def _get_request_payload(self, input_, *, stop=None, **kwargs) -> dict[str, Any]:
+        messages = self._convert_input(input_).to_messages()
+        payload = super()._get_request_payload(messages, stop=stop, **kwargs)
+        for message, wire in zip(messages, payload["messages"]):
+            if isinstance(message, AIMessage):
+                reasoning = message.additional_kwargs.get("reasoning_content")
+                provider = message.response_metadata.get("model_provider")
+                if provider in (None, "verda") and isinstance(reasoning, str):
+                    wire["reasoning_content"] = reasoning
+                else:
+                    wire.pop("reasoning_content", None)
+        if "max_completion_tokens" in payload:
+            payload["max_tokens"] = payload.pop("max_completion_tokens")
+        return payload

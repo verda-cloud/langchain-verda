@@ -1,0 +1,29 @@
+# Local environments and credentials
+/.venv*/
+/venv/
+.env
+.env.*
+!.env.example
+
+# Python packaging and bytecode
+__pycache__/
+*.py[cod]
+*.egg-info/
+/build/
+/dist/
+
+# Test and tooling output
+.pytest_cache/
+.benchmarks/
+.coverage
+.coverage.*
+htmlcov/
+.ruff_cache/
+.mypy_cache/
+
+# Local backups and macOS metadata
+*.bak
+.DS_Store
+
+# Obsolete constructor snapshot from the alpha serialization test
+/tests/__snapshots__/test_standard.ambr
