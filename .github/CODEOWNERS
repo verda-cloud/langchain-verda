@@ -1,0 +1,5 @@
+# Code owners for langchain-verda.
+# Owners are requested for review automatically on every pull request.
+# With branch protection's "Require review from Code Owners", one of them must approve.
+
+*   @rastringer @verda-cloud/dev-x
