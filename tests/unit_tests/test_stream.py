@@ -81,3 +81,47 @@ def test_history_origin(provider, expected):
     with httpx.Client(transport=httpx.MockTransport(reply)) as client:
         model = ChatVerda(model="kimi-k3-1-pro", api_key="test", http_client=client)
         assert model.invoke([history, HumanMessage(content="Continue")]).response_metadata["model_provider"] == "verda"
+
+
+def v1_stream_reply(request):
+    """Reasoning, then text, then a tool call: the order Kimi streams in."""
+    base = {"object": "chat.completion.chunk", "id": "r", "model": "kimi-k3-1-pro", "created": 1}
+    deltas = [
+        {"role": "assistant", "reasoning_content": "Look "},
+        {"reasoning_content": "up."},
+        {"content": "Checking."},
+        {"tool_calls": [{"index": 0, "id": "call-1", "type": "function",
+                         "function": {"name": "inventory", "arguments": '{"sku":'}}]},
+        {"tool_calls": [{"index": 0, "function": {"arguments": '"A"}'}}]},
+    ]
+    frames = [dict(base, choices=[{"index": 0, "delta": d, "finish_reason": None}]) for d in deltas]
+    frames.append(dict(base, choices=[{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]))
+    body = "".join(f"data: {json.dumps(frame)}\n\n" for frame in frames)
+    return httpx.Response(200, headers={"Content-Type": "text/event-stream"},
+                          text=body + "data: [DONE]\n\n")
+
+
+def check_v1_blocks(chunks):
+    message = chunks[0]
+    for chunk in chunks[1:]:
+        message += chunk
+    blocks = message.content_blocks
+    assert [block["type"] for block in blocks] == ["reasoning", "text", "tool_call"]
+    assert blocks[0]["reasoning"] == "Look up."
+    assert blocks[1]["text"] == "Checking."
+    assert (blocks[2]["name"], blocks[2]["args"], blocks[2]["id"]) == ("inventory", {"sku": "A"}, "call-1")
+
+
+def test_stream_v1_reasoning_does_not_swallow_tool_call():
+    with httpx.Client(transport=httpx.MockTransport(v1_stream_reply)) as client:
+        model = ChatVerda(model="kimi-k3-1-pro", api_key="test", http_client=client, output_version="v1")
+        check_v1_blocks(list(model.bind_tools([inventory]).stream("Check inventory")))
+
+
+def test_astream_v1_reasoning_does_not_swallow_tool_call():
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(v1_stream_reply)) as client:
+            model = ChatVerda(model="kimi-k3-1-pro", api_key="test", http_async_client=client,
+                              output_version="v1")
+            check_v1_blocks([chunk async for chunk in model.bind_tools([inventory]).astream("Check inventory")])
+    asyncio.run(run())

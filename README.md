@@ -48,24 +48,89 @@ and `stream` or `astream` for incremental output. Reasoning text is available in
 | Model                    | Value for `ChatVerda(model=...)` |
 | ------------------------ | -------------------------------- |
 | Kimi K3.1 Pro            | `kimi-k3-1-pro`                  |
-| DeepSeek V4.1 Flash 1017 | `deepseek-4-1-flash-1017`        |
+| DeepSeek V4.1 Flash 1214 | `deepseek-4-1-flash-1214`        |
 | GLM 5.4                  | `glm-5-4`                        |
 
-Each model has been tested with tool calling through LangChain's Deep Agents harness, sync and async
-streaming, async invocation, and token usage reporting in streamed responses.
+## Features
+
+| Model | Stream | Tool calling | Structured output | Multimodal (image input) | Native async | Token usage |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: |
+| Kimi K3.1 Pro | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| DeepSeek V4.1 Flash 1214 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| GLM 5.4 | ✅ | ✅¹ | ✅¹ | ✅ | ✅ | ✅ |
+
+Every model passes LangChain's [standard integration tests](tests/integration_tests/test_live_standard.py)
+(`langchain-tests` 1.2.0) for each feature in the table, including structured output and image input, and has
+been tested with tool calling through LangChain's Deep Agents harness. Known model limitations are marked, with
+reasons, in the test file. See
+[Structured output](#structured-output) and [Send an image](#send-an-image) for examples.
+
+¹ GLM 5.4 doesn't support forced tool calls. Setting `tool_choice` to `"any"`, `"required"` or a specific tool
+name returns an HTTP 400 error; use `"auto"` (the default) or `"none"`. For the same reason,
+`with_structured_output()` on GLM 5.4 works with Pydantic v2 models and JSON schemas (the default `json_schema`
+method), but not with `method="function_calling"` or Pydantic v1 models, which LangChain sends as forced tool
+calls. Kimi K3.1 Pro and DeepSeek V4.1 Flash support forced tool calls.
 
 ## Stream an answer
 
 ```python
 from langchain_verda import ChatVerda
 
-chat = ChatVerda(model="deepseek-4-1-flash-1017")
+chat = ChatVerda(model="deepseek-4-1-flash-1214")
 for chunk in chat.stream("What's the best viewpoint in Helsinki?"):
     print(chunk.text, end="", flush=True)
 print()
 ```
 
 For async applications, use `await chat.ainvoke(...)` or iterate over `chat.astream(...)` with `async for`.
+
+## Send an image
+
+Pass images as base64 content blocks alongside your text:
+
+```python
+import base64
+
+from langchain_verda import ChatVerda
+
+with open("photo.jpg", "rb") as f:
+    image = base64.b64encode(f.read()).decode()
+
+chat = ChatVerda(model="glm-5-4")
+reply = chat.invoke([
+    {
+        "role": "user",
+        "content": [
+            {"type": "text", "text": "Describe this image in one sentence."},
+            {"type": "image", "base64": image, "mime_type": "image/jpeg"},
+        ],
+    }
+])
+print(reply.text)
+```
+
+## Structured output
+
+Use `with_structured_output()` with a Pydantic model or a JSON schema to get typed results:
+
+```python
+from pydantic import BaseModel
+
+from langchain_verda import ChatVerda
+
+
+class City(BaseModel):
+    name: str
+    country: str
+    population: int
+
+
+chat = ChatVerda(model="kimi-k3-1-pro")
+city = chat.with_structured_output(City).invoke("Tell me about Helsinki.")
+print(city)  # name='Helsinki' country='Finland' population=...
+```
+
+This uses the default `json_schema` method, which works on all three models.
 
 ## Deep Agents
 
