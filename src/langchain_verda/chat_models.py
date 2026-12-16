@@ -16,6 +16,32 @@ def _inference_key() -> SecretStr:
     return SecretStr(key)
 
 
+_STABLE_INDEX = {"reasoning": "lc_rs_0", "text": "lc_txt_0"}
+
+
+def _blocks_with_stable_indexes(message) -> list:
+    """Return a streamed chunk's v1 content blocks with string indexes for reasoning and text.
+
+    In v1 streaming, langchain-core numbers blocks that have no index 0, 1, 2...
+    Tool-call chunks keep the integer index from the API, so a reasoning or text
+    block numbered 0 collides with the first tool call and the two merge into one
+    block, dropping the tool call from `content_blocks`. String indexes cannot
+    collide with the integer tool-call indexes.
+
+    Complete `tool_call` blocks are dropped while tool calls are still streaming
+    in as chunks (as langchain-core does); the final block is built from the
+    chunks once the stream ends.
+    """
+    blocks = []
+    for block in message.content_blocks:
+        if block.get("type") in ("tool_call", "invalid_tool_call") and message.tool_call_chunks:
+            continue
+        if block.get("type") in _STABLE_INDEX and "index" not in block:
+            block = {**block, "index": _STABLE_INDEX[block["type"]]}
+        blocks.append(block)
+    return blocks
+
+
 class ChatVerda(ChatOpenAI):
     """Use a Verda model by its catalog ID."""
 
@@ -79,6 +105,11 @@ class ChatVerda(ChatOpenAI):
             reasoning = (choices[0].get("delta") or {}).get("reasoning_content")
             if reasoning is not None:
                 generation.message.additional_kwargs["reasoning_content"] = reasoning
+        if generation and self.output_version == "v1":
+            generation.message.content = _blocks_with_stable_indexes(generation.message)
+            # Mark the content as already converted (newer langchain-openai does this
+            # itself), so langchain-core doesn't convert it again and duplicate tool calls.
+            generation.message.response_metadata["output_version"] = "v1"
         return generation
 
     def _get_request_payload(self, input_, *, stop=None, **kwargs) -> dict[str, Any]:

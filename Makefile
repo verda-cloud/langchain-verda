@@ -1,6 +1,6 @@
 .PHONY: test integration_test lint format check_versions
 
-MODELS ?= kimi-k3-1-pro deepseek-4-1-flash-1017 glm-5-4
+MODELS ?= kimi-k3-1-pro deepseek-4-1-flash-1214 glm-5-4
 
 # Offline unit tests, with network access blocked.
 test:

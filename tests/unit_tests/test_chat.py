@@ -8,7 +8,7 @@ from langchain_core.messages import HumanMessage, ToolMessage
 from langchain_verda import ChatVerda
 
 
-@pytest.mark.parametrize("model_id", ["kimi-k3-1-pro", "deepseek-4-1-flash-1017", "glm-5-4"])
+@pytest.mark.parametrize("model_id", ["kimi-k3-1-pro", "deepseek-4-1-flash-1214", "glm-5-4"])
 def test_tool_round_trip(monkeypatch, model_id):
     monkeypatch.setenv("VERDA_INFERENCE_API_KEY", "test-verda")
     monkeypatch.setenv("OPENAI_API_KEY", "unrelated")

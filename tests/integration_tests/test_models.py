@@ -11,7 +11,7 @@ from langchain_verda import ChatVerda
 pytestmark = pytest.mark.skipif(os.getenv("VERDA_LIVE_TESTS") != "1", reason="live tests disabled")
 
 
-@pytest.fixture(params=["kimi-k3-1-pro", "deepseek-4-1-flash-1017", "glm-5-4"])
+@pytest.fixture(params=["kimi-k3-1-pro", "deepseek-4-1-flash-1214", "glm-5-4"])
 def model(request):
     return ChatVerda(model=request.param)
 

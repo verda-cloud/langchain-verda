@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "langchain-verda"
-version = "0.1.1"
+version = "0.1.2"
 description = "LangChain chat models for Verda Inference"
 readme = "README.md"
 license = "MIT"
@@ -53,3 +53,8 @@ langchain_verda = ["py.typed"]
 
 [tool.ruff]
 line-length = 120
+
+[tool.pytest.ini_options]
+# LangChain's standard tests include unmarked async tests.
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
