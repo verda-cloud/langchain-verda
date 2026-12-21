@@ -1,10 +1,12 @@
 """Chat Completions adapter for Verda Inference."""
 
 import os
+from collections.abc import AsyncIterator, Iterator
+from contextvars import ContextVar
 from typing import Any, Literal, Self
 
 from langchain_core.messages import AIMessage
-from langchain_core.outputs import ChatResult
+from langchain_core.outputs import ChatGenerationChunk, ChatResult
 from langchain_openai import ChatOpenAI
 from pydantic import Field, SecretStr, model_validator
 
@@ -16,11 +18,12 @@ def _inference_key() -> SecretStr:
     return SecretStr(key)
 
 
-_STABLE_INDEX = {"reasoning": "lc_rs_0", "text": "lc_txt_0"}
+_INDEX_PREFIX = {"reasoning": "lc_rs", "text": "lc_txt"}
+_TOOL_CALL_TYPES = ("tool_call", "invalid_tool_call", "tool_call_chunk")
 
 
-def _blocks_with_stable_indexes(message) -> list:
-    """Return a streamed chunk's v1 content blocks with string indexes for reasoning and text.
+class _StreamBlockIndexer:
+    """Give v1 content blocks string indexes across one stream.
 
     In v1 streaming, langchain-core numbers blocks that have no index 0, 1, 2...
     Tool-call chunks keep the integer index from the API, so a reasoning or text
@@ -28,18 +31,57 @@ def _blocks_with_stable_indexes(message) -> list:
     block, dropping the tool call from `content_blocks`. String indexes cannot
     collide with the integer tool-call indexes.
 
-    Complete `tool_call` blocks are dropped while tool calls are still streaming
-    in as chunks (as langchain-core does); the final block is built from the
-    chunks once the stream ends.
+    A new index starts each time the block type changes (`lc_rs_0`, `lc_txt_1`,
+    `lc_rs_2`...), so only consecutive chunks of the same type merge and separate
+    segments keep their order.
     """
-    blocks = []
-    for block in message.content_blocks:
-        if block.get("type") in ("tool_call", "invalid_tool_call") and message.tool_call_chunks:
-            continue
-        if block.get("type") in _STABLE_INDEX and "index" not in block:
-            block = {**block, "index": _STABLE_INDEX[block["type"]]}
-        blocks.append(block)
-    return blocks
+
+    def __init__(self) -> None:
+        self._last_type: str | None = None
+        self._segment = -1
+
+    def _index_for(self, block_type: str) -> str:
+        if block_type != self._last_type:
+            self._segment += 1
+            self._last_type = block_type
+        return f"{_INDEX_PREFIX[block_type]}_{self._segment}"
+
+    def blocks(self, message) -> list:
+        """Return a streamed chunk's v1 content blocks, indexed for merging.
+
+        While tool calls are still streaming in as chunks, complete tool-call blocks
+        are replaced by `tool_call_chunk` blocks built from `message.tool_call_chunks`
+        (as langchain-core does); they merge into the final `tool_call` once the
+        stream ends.
+        """
+        blocks = []
+        for block in message.content_blocks:
+            block_type = block.get("type")
+            if block_type in _TOOL_CALL_TYPES and message.tool_call_chunks:
+                continue  # rebuilt from tool_call_chunks below
+            if block_type in _INDEX_PREFIX:
+                if "index" not in block:
+                    block = {**block, "index": self._index_for(block_type)}
+            else:
+                self._last_type = block_type
+            blocks.append(block)
+        for tool_call_chunk in message.tool_call_chunks:
+            block = {
+                "type": "tool_call_chunk",
+                "id": tool_call_chunk.get("id"),
+                "name": tool_call_chunk.get("name"),
+                "args": tool_call_chunk.get("args"),
+            }
+            if tool_call_chunk.get("index") is not None:
+                block["index"] = tool_call_chunk["index"]
+            blocks.append(block)
+            self._last_type = "tool_call_chunk"
+        return blocks
+
+
+# The indexer for the stream being read. It is set only while the inner stream
+# makes one step, so streams read in turn on the same thread don't share it.
+_STREAM_INDEXER: ContextVar[_StreamBlockIndexer | None] = ContextVar("verda_stream_indexer", default=None)
 
 
 class ChatVerda(ChatOpenAI):
@@ -106,11 +148,44 @@ class ChatVerda(ChatOpenAI):
             if reasoning is not None:
                 generation.message.additional_kwargs["reasoning_content"] = reasoning
         if generation and self.output_version == "v1":
-            generation.message.content = _blocks_with_stable_indexes(generation.message)
+            indexer = _STREAM_INDEXER.get() or _StreamBlockIndexer()
+            generation.message.content = indexer.blocks(generation.message)
             # Mark the content as already converted (newer langchain-openai does this
             # itself), so langchain-core doesn't convert it again and duplicate tool calls.
             generation.message.response_metadata["output_version"] = "v1"
         return generation
+
+    def _stream(self, *args, **kwargs) -> Iterator[ChatGenerationChunk]:
+        indexer = _StreamBlockIndexer()
+        chunks = super()._stream(*args, **kwargs)
+        try:
+            while True:
+                token = _STREAM_INDEXER.set(indexer)
+                try:
+                    chunk = next(chunks)
+                except StopIteration:
+                    return
+                finally:
+                    _STREAM_INDEXER.reset(token)
+                yield chunk
+        finally:
+            chunks.close()
+
+    async def _astream(self, *args, **kwargs) -> AsyncIterator[ChatGenerationChunk]:
+        indexer = _StreamBlockIndexer()
+        chunks = super()._astream(*args, **kwargs)
+        try:
+            while True:
+                token = _STREAM_INDEXER.set(indexer)
+                try:
+                    chunk = await anext(chunks)
+                except StopAsyncIteration:
+                    return
+                finally:
+                    _STREAM_INDEXER.reset(token)
+                yield chunk
+        finally:
+            await chunks.aclose()
 
     def _get_request_payload(self, input_, *, stop=None, **kwargs) -> dict[str, Any]:
         messages = self._convert_input(input_).to_messages()
