@@ -1,6 +1,6 @@
 # langchain-verda
 
-Use Verda-hosted Kimi K3.1 Pro, Kimi K3.2 Flash, DeepSeek V4.1 Flash, and GLM 5.4 models from Python with LangChain's
+Use Verda-hosted Kimi K3.1 Pro, Kimi K3.2 Flash, DeepSeek V4.1 Flash, GLM 5.4, and Qwen4-Max models from Python with LangChain's
 `ChatVerda` interface. You can call the model directly, stream an answer, or give a
 [Deep Agent](https://www.langchain.com/deep-agents) tools to use during a conversation.
 
@@ -51,6 +51,7 @@ and `stream` or `astream` for incremental output. Reasoning text is available in
 | Kimi K3.2 Flash          | `kimi-k3-2-flash`                |
 | DeepSeek V4.1 Flash 1214 | `deepseek-4-1-flash-1214`        |
 | GLM 5.4                  | `glm-5-4`                        |
+| Qwen4-Max                | `qwen4-max`                      |
 
 ## Features
 
@@ -60,6 +61,7 @@ and `stream` or `astream` for incremental output. Reasoning text is available in
 | Kimi K3.2 Flash | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | DeepSeek V4.1 Flash 1214 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | GLM 5.4 | ✅ | ✅¹ | ✅¹ | ✅ | ✅ | ✅ |
+| Qwen4-Max | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 Every model passes LangChain's [standard integration tests](tests/integration_tests/test_live_standard.py)
 (`langchain-tests` 1.2.0) for each feature in the table, including structured output and image input, and has
@@ -71,7 +73,7 @@ reasons, in the test file. See
 name returns an HTTP 400 error; use `"auto"` (the default) or `"none"`. For the same reason,
 `with_structured_output()` on GLM 5.4 works with Pydantic v2 models and JSON schemas (the default `json_schema`
 method), but not with `method="function_calling"` or Pydantic v1 models, which LangChain sends as forced tool
-calls. Kimi K3.1 Pro, Kimi K3.2 Flash and DeepSeek V4.1 Flash support forced tool calls.
+calls. Kimi K3.1 Pro, Kimi K3.2 Flash, DeepSeek V4.1 Flash and Qwen4-Max support forced tool calls.
 
 ## Stream an answer
 
@@ -132,7 +134,7 @@ city = chat.with_structured_output(City).invoke("Tell me about Helsinki.")
 print(city)  # name='Helsinki' country='Finland' population=...
 ```
 
-This uses the default `json_schema` method, which works on all four models.
+This uses the default `json_schema` method, which works on all five models.
 
 ## Deep Agents
 
@@ -179,7 +181,7 @@ Run `make check_versions` to repeat them against the declared minimum and newest
 ### Integration tests
 
 The integration tests in `tests/integration_tests` call Verda endpoints and are billable. They need all
-four models enabled and `VERDA_INFERENCE_API_KEY` set. This runs the smoke tests, then LangChain's standard
+five models enabled and `VERDA_INFERENCE_API_KEY` set. This runs the smoke tests, then LangChain's standard
 integration suite against each model:
 
 ```bash
